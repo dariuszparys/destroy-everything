@@ -8,13 +8,17 @@
   const PUMP_ANIM_MS = 180;
   const HUD_EVERY_MS = 100;
   const MAX_DPR = 1.5;
+  const CUT_WIDTH = 4;
+  const CUT_EDGE_PAD = 10;
+  const GRENADE_FLIGHT_S = 0.68;
 
-  /** @typedef {"pump" | "magnum"} WeaponId */
+  /** @typedef {"pump" | "magnum" | "uzi" | "knife" | "grenade"} WeaponId */
 
   /**
    * @typedef {{
    *  id: WeaponId,
    *  label: string,
+   *  kind: "blast" | "knife" | "grenade",
    *  cooldownMs: number,
    *  pelletCount: number,
    *  spreadRadius: number,
@@ -32,6 +36,7 @@
     pump: {
       id: "pump",
       label: "Pump",
+      kind: "blast",
       cooldownMs: 420,
       pelletCount: 9,
       spreadRadius: 110,
@@ -45,6 +50,7 @@
     magnum: {
       id: "magnum",
       label: "Magnum .45",
+      kind: "blast",
       cooldownMs: 520,
       pelletCount: 1,
       spreadRadius: 0,
@@ -55,7 +61,83 @@
       shake: 0.75,
       scorePerChunk: 18,
     },
+    uzi: {
+      id: "uzi",
+      label: "Uzi",
+      kind: "blast",
+      cooldownMs: 80,
+      pelletCount: 1,
+      spreadRadius: 10,
+      pelletRadius: [12, 18],
+      centerRadius: 0,
+      knockback: [280, 420],
+      lift: [120, 200],
+      shake: 0.15,
+      scorePerChunk: 6,
+    },
+    knife: {
+      id: "knife",
+      label: "Knife",
+      kind: "knife",
+      cooldownMs: 0,
+      pelletCount: 0,
+      spreadRadius: 0,
+      pelletRadius: [0, 0],
+      centerRadius: 0,
+      knockback: [360, 520],
+      lift: [180, 280],
+      shake: 0.08,
+      scorePerChunk: 15,
+    },
+    grenade: {
+      id: "grenade",
+      label: "Grenade",
+      kind: "grenade",
+      cooldownMs: 1400,
+      pelletCount: 0,
+      spreadRadius: 0,
+      pelletRadius: [0, 0],
+      centerRadius: 95,
+      knockback: [520, 900],
+      lift: [300, 480],
+      shake: 0.95,
+      scorePerChunk: 14,
+    },
   };
+
+  /**
+   * @param {number} x1
+   * @param {number} y1
+   * @param {number} x2
+   * @param {number} y2
+   * @param {number} y
+   */
+  function lineIntersectY(x1, y1, x2, y2, y) {
+    if (Math.abs(y2 - y1) < 1e-9) {
+      if (Math.abs(y1 - y) > 1e-9) return null;
+      return (x1 + x2) / 2;
+    }
+    const t = (y - y1) / (y2 - y1);
+    if (t < 0 || t > 1) return null;
+    return x1 + t * (x2 - x1);
+  }
+
+  /**
+   * @param {number} x1
+   * @param {number} y1
+   * @param {number} x2
+   * @param {number} y2
+   * @param {number} x
+   */
+  function lineIntersectX(x1, y1, x2, y2, x) {
+    if (Math.abs(x2 - x1) < 1e-9) {
+      if (Math.abs(x1 - x) > 1e-9) return null;
+      return (y1 + y2) / 2;
+    }
+    const t = (x - x1) / (x2 - x1);
+    if (t < 0 || t > 1) return null;
+    return y1 + t * (y2 - y1);
+  }
 
   /**
    * @param {number} min
@@ -63,6 +145,20 @@
    */
   function randRange(min, max) {
     return min + Math.random() * (max - min);
+  }
+
+  /**
+   * @param {number} px
+   * @param {number} py
+   * @param {number} pr
+   * @param {Chunk} chunk
+   */
+  function pelletHitsChunk(px, py, pr, chunk) {
+    const closestX = Math.max(chunk.ox, Math.min(px, chunk.ox + chunk.w));
+    const closestY = Math.max(chunk.oy, Math.min(py, chunk.oy + chunk.h));
+    const dx = px - closestX;
+    const dy = py - closestY;
+    return dx * dx + dy * dy <= pr * pr;
   }
 
   /** @type {GameSession | null} */
@@ -179,6 +275,127 @@
       osc.stop(t + 0.18);
     }
 
+    uzi() {
+      const ctx = this.ensure();
+      const t = ctx.currentTime;
+      const noise = ctx.createBufferSource();
+      const buffer = ctx.createBuffer(1, ctx.sampleRate * 0.05, ctx.sampleRate);
+      const data = buffer.getChannelData(0);
+      for (let i = 0; i < data.length; i += 1) {
+        data[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / data.length, 2.5);
+      }
+      noise.buffer = buffer;
+
+      const filter = ctx.createBiquadFilter();
+      filter.type = "highpass";
+      filter.frequency.setValueAtTime(900, t);
+
+      const gain = ctx.createGain();
+      gain.gain.setValueAtTime(0.22, t);
+      gain.gain.exponentialRampToValueAtTime(0.001, t + 0.05);
+
+      noise.connect(filter);
+      filter.connect(gain);
+      gain.connect(ctx.destination);
+      noise.start(t);
+      noise.stop(t + 0.06);
+    }
+
+    slice() {
+      const ctx = this.ensure();
+      const t = ctx.currentTime;
+      const noise = ctx.createBufferSource();
+      const buffer = ctx.createBuffer(1, ctx.sampleRate * 0.06, ctx.sampleRate);
+      const data = buffer.getChannelData(0);
+      for (let i = 0; i < data.length; i += 1) {
+        data[i] = (Math.random() * 2 - 1) * (1 - i / data.length);
+      }
+      noise.buffer = buffer;
+
+      const filter = ctx.createBiquadFilter();
+      filter.type = "bandpass";
+      filter.frequency.setValueAtTime(3200, t);
+      filter.frequency.exponentialRampToValueAtTime(800, t + 0.05);
+      filter.Q.setValueAtTime(2, t);
+
+      const gain = ctx.createGain();
+      gain.gain.setValueAtTime(0.12, t);
+      gain.gain.exponentialRampToValueAtTime(0.001, t + 0.06);
+
+      noise.connect(filter);
+      filter.connect(gain);
+      gain.connect(ctx.destination);
+      noise.start(t);
+      noise.stop(t + 0.07);
+    }
+
+    grenadeThrow() {
+      const ctx = this.ensure();
+      const t = ctx.currentTime;
+      const noise = ctx.createBufferSource();
+      const buffer = ctx.createBuffer(1, ctx.sampleRate * 0.14, ctx.sampleRate);
+      const data = buffer.getChannelData(0);
+      for (let i = 0; i < data.length; i += 1) {
+        data[i] = (Math.random() * 2 - 1) * (1 - i / data.length) * 0.6;
+      }
+      noise.buffer = buffer;
+
+      const filter = ctx.createBiquadFilter();
+      filter.type = "lowpass";
+      filter.frequency.setValueAtTime(900, t);
+      filter.frequency.exponentialRampToValueAtTime(200, t + 0.12);
+
+      const gain = ctx.createGain();
+      gain.gain.setValueAtTime(0.18, t);
+      gain.gain.exponentialRampToValueAtTime(0.001, t + 0.14);
+
+      noise.connect(filter);
+      filter.connect(gain);
+      gain.connect(ctx.destination);
+      noise.start(t);
+      noise.stop(t + 0.15);
+    }
+
+    grenadeExplode() {
+      const ctx = this.ensure();
+      const t = ctx.currentTime;
+
+      const noise = ctx.createBufferSource();
+      const buffer = ctx.createBuffer(1, ctx.sampleRate * 0.35, ctx.sampleRate);
+      const data = buffer.getChannelData(0);
+      for (let i = 0; i < data.length; i += 1) {
+        data[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / data.length, 1.6);
+      }
+      noise.buffer = buffer;
+
+      const filter = ctx.createBiquadFilter();
+      filter.type = "lowpass";
+      filter.frequency.setValueAtTime(1200, t);
+      filter.frequency.exponentialRampToValueAtTime(80, t + 0.3);
+
+      const gain = ctx.createGain();
+      gain.gain.setValueAtTime(0.7, t);
+      gain.gain.exponentialRampToValueAtTime(0.001, t + 0.35);
+
+      noise.connect(filter);
+      filter.connect(gain);
+      gain.connect(ctx.destination);
+      noise.start(t);
+      noise.stop(t + 0.36);
+
+      const osc = ctx.createOscillator();
+      osc.type = "sine";
+      osc.frequency.setValueAtTime(48, t);
+      osc.frequency.exponentialRampToValueAtTime(22, t + 0.25);
+      const og = ctx.createGain();
+      og.gain.setValueAtTime(0.5, t);
+      og.gain.exponentialRampToValueAtTime(0.001, t + 0.3);
+      osc.connect(og);
+      og.connect(ctx.destination);
+      osc.start(t);
+      osc.stop(t + 0.32);
+    }
+
     end() {
       const ctx = this.ensure();
       const t = ctx.currentTime;
@@ -194,6 +411,36 @@
       osc.start(t);
       osc.stop(t + 0.42);
     }
+  }
+
+  /**
+   * @typedef {{
+   *  sx: number, sy: number, tx: number, ty: number,
+   *  t: number, duration: number, spin: number
+   * }} Grenade
+   */
+
+  /**
+   * @typedef {{
+   *  x: number, y: number, r: number, life: number, maxLife: number
+   * }} ExplosionRing
+   */
+
+  /**
+   * @param {Grenade} grenade
+   */
+  function grenadePose(grenade) {
+    const u = Math.min(1, grenade.t / grenade.duration);
+    const ease = u * (2 - u);
+    const dx = grenade.tx - grenade.sx;
+    const dy = grenade.ty - grenade.sy;
+    const arc = Math.min(200, Math.hypot(dx, dy) * 0.38);
+    return {
+      x: grenade.sx + dx * ease,
+      y: grenade.sy + dy * ease - Math.sin(u * Math.PI) * arc,
+      scale: 1 - u * 0.68,
+      u,
+    };
   }
 
   /**
@@ -224,6 +471,19 @@
       this.lastFireAt = 0;
       this.shake = 0;
       this.pointer = { x: 0, y: 0, down: false };
+      /** @type {Set<string>} */
+      this.cutEdges = new Set();
+      /** @type {Array<{x1:number,y1:number,x2:number,y2:number,life:number}>} */
+      this.cutTrails = [];
+      /** @type {Grenade[]} */
+      this.grenades = [];
+      /** @type {ExplosionRing[]} */
+      this.explosions = [];
+      this.povFlash = 0;
+      this.povPunch = 0;
+      this.lastCutX = 0;
+      this.lastCutY = 0;
+      this.lastSliceSoundAt = 0;
       /** @type {Chunk[]} */
       this.chunks = [];
       /** @type {Chunk[]} */
@@ -240,6 +500,7 @@
       this.root = document.createElement("div");
       this.root.id = "destroy-everything-root";
       this.root.setAttribute("data-destroy-everything", "1");
+      this.root.dataset.weapon = "pump";
 
       this.canvas = document.createElement("canvas");
       this.canvas.className = "destroy-everything-canvas";
@@ -270,7 +531,14 @@
       this.hint = document.createElement("div");
       this.hint.className = "de-hint";
       this.hint.textContent =
-        "1 Pump · 2 Magnum · Click to fire · Esc to bail";
+        "1 Pump · 2 Magnum · 3 Knife · 4 Uzi · 5 Grenade · Esc";
+
+      this.povArm = document.createElement("div");
+      this.povArm.className = "de-pov-arm";
+      this.povArm.innerHTML = `<div class="de-pov-hand"></div>`;
+
+      this.povFlashEl = document.createElement("div");
+      this.povFlashEl.className = "de-pov-flash";
 
       this.weaponRack = document.createElement("div");
       this.weaponRack.className = "de-weapon-rack";
@@ -286,6 +554,24 @@
           <div class="de-weapon-label">
             <span class="de-weapon-key">2</span>
             <span class="de-weapon-name">Magnum .45</span>
+          </div>
+        </div>
+        <div class="de-weapon-slot" data-weapon="knife">
+          <div class="de-weapon-label">
+            <span class="de-weapon-key">3</span>
+            <span class="de-weapon-name">Knife</span>
+          </div>
+        </div>
+        <div class="de-weapon-slot" data-weapon="uzi">
+          <div class="de-weapon-label">
+            <span class="de-weapon-key">4</span>
+            <span class="de-weapon-name">Uzi</span>
+          </div>
+        </div>
+        <div class="de-weapon-slot" data-weapon="grenade">
+          <div class="de-weapon-label">
+            <span class="de-weapon-key">5</span>
+            <span class="de-weapon-name">Grenade</span>
           </div>
         </div>
       `;
@@ -305,6 +591,8 @@
         this.canvas,
         this.hud,
         this.hint,
+        this.povArm,
+        this.povFlashEl,
         this.weaponRack,
         this.aim,
         this.endScreen,
@@ -421,7 +709,10 @@
     setPointer(x, y) {
       this.pointer.x = x;
       this.pointer.y = y;
-      this.aim.style.transform = `translate3d(${x}px,${y}px,0)`;
+    }
+
+    syncAim() {
+      this.aim.style.transform = `translate3d(${this.pointer.x}px,${this.pointer.y}px,0)`;
     }
 
     onKeyDown(event) {
@@ -442,6 +733,24 @@
         event.preventDefault();
         event.stopPropagation();
         this.setWeapon("magnum");
+        return;
+      }
+      if (event.key === "3") {
+        event.preventDefault();
+        event.stopPropagation();
+        this.setWeapon("knife");
+        return;
+      }
+      if (event.key === "4") {
+        event.preventDefault();
+        event.stopPropagation();
+        this.setWeapon("uzi");
+        return;
+      }
+      if (event.key === "5") {
+        event.preventDefault();
+        event.stopPropagation();
+        this.setWeapon("grenade");
       }
     }
 
@@ -449,6 +758,8 @@
     setWeapon(id) {
       if (this.weaponId === id) return;
       this.weaponId = id;
+      this.root.dataset.weapon = id;
+      this.povArm.classList.toggle("is-visible", id === "grenade");
       for (const slot of this.weaponSlots) {
         slot.classList.toggle(
           "is-active",
@@ -463,32 +774,70 @@
     }
 
     onPointerMove(event) {
-      this.setPointer(event.clientX, event.clientY);
+      const x = event.clientX;
+      const y = event.clientY;
+      if (
+        this.weaponId === "knife" &&
+        this.pointer.down &&
+        !this.ended
+      ) {
+        this.applyCutStroke(this.pointer.x, this.pointer.y, x, y);
+      } else if (this.pointer.down && !this.ended && this.weaponId !== "knife") {
+        const kind = this.activeWeapon().kind;
+        if (kind === "blast") {
+          this.tryFire();
+        }
+      }
+      this.setPointer(x, y);
     }
 
     onPointerDown(event) {
       if (this.ended) return;
       if (event.button !== 0) return;
       this.pointer.down = true;
+      this.root.setPointerCapture(event.pointerId);
       this.setPointer(event.clientX, event.clientY);
+      this.syncAim();
+      if (this.weaponId === "knife") {
+        this.lastCutX = this.pointer.x;
+        this.lastCutY = this.pointer.y;
+        return;
+      }
+      if (this.weaponId === "grenade") {
+        this.throwGrenade(this.pointer.x, this.pointer.y);
+        return;
+      }
       this.tryFire();
     }
 
-    onPointerUp() {
+    onPointerUp(event) {
+      if (event?.pointerId !== undefined && this.root.hasPointerCapture(event.pointerId)) {
+        this.root.releasePointerCapture(event.pointerId);
+      }
+      if (this.weaponId === "knife" && this.pointer.down) {
+        this.checkDetachedRegions();
+      }
       this.pointer.down = false;
     }
 
     flashAim() {
-      this.aim.classList.remove("is-flashing");
-      // Force reflow so rapid shots retrigger the flash transition.
-      void this.aim.offsetWidth;
+      const rapid = this.activeWeapon().cooldownMs < 200;
+      if (!rapid) {
+        this.aim.classList.remove("is-flashing");
+        // Force reflow so rapid shots retrigger the flash transition.
+        void this.aim.offsetWidth;
+      }
       this.aim.classList.add("is-flashing");
-      window.setTimeout(() => this.aim.classList.remove("is-flashing"), 90);
+      window.setTimeout(
+        () => this.aim.classList.remove("is-flashing"),
+        rapid ? 40 : 90,
+      );
     }
 
     tryFire() {
       if (this.ended) return;
       const weapon = this.activeWeapon();
+      if (weapon.kind !== "blast") return;
       const now = performance.now();
       if (now - this.lastFireAt < weapon.cooldownMs) return;
       this.lastFireAt = now;
@@ -503,11 +852,317 @@
         );
         this.audio.blast();
         window.setTimeout(() => this.audio.pump(), 90);
-      } else {
+      } else if (weapon.id === "magnum") {
         this.audio.magnum();
+      } else if (weapon.id === "uzi") {
+        this.audio.uzi();
       }
 
       this.applyBlast(this.pointer.x, this.pointer.y, weapon);
+    }
+
+    /**
+     * @param {number} tx
+     * @param {number} ty
+     */
+    throwGrenade(tx, ty) {
+      if (this.ended) return;
+      const weapon = WEAPONS.grenade;
+      const now = performance.now();
+      if (now - this.lastFireAt < weapon.cooldownMs) return;
+      this.lastFireAt = now;
+
+      this.grenades.push({
+        sx: this.viewW - 72,
+        sy: this.viewH - 52,
+        tx,
+        ty,
+        t: 0,
+        duration: GRENADE_FLIGHT_S,
+        spin: Math.random() * Math.PI * 2,
+      });
+
+      this.audio.grenadeThrow();
+      this.povArm.classList.remove("is-throwing");
+      void this.povArm.offsetWidth;
+      this.povArm.classList.add("is-throwing");
+      window.setTimeout(() => this.povArm.classList.remove("is-throwing"), 320);
+    }
+
+    /**
+     * @param {number} x
+     * @param {number} y
+     */
+    detonateGrenade(x, y) {
+      const weapon = WEAPONS.grenade;
+      this.audio.grenadeExplode();
+      this.povFlash = 1;
+      this.povPunch = 1;
+      this.povFlashEl.classList.remove("is-active");
+      void this.povFlashEl.offsetWidth;
+      this.povFlashEl.classList.add("is-active");
+      window.setTimeout(() => this.povFlashEl.classList.remove("is-active"), 280);
+      this.shake = Math.min(1, this.shake + weapon.shake);
+      this.explosions.push({
+        x,
+        y,
+        r: weapon.centerRadius * 1.35,
+        life: 0.45,
+        maxLife: 0.45,
+      });
+      this.applyBlast(x, y, weapon);
+    }
+
+    /**
+     * @param {number} x1
+     * @param {number} y1
+     * @param {number} x2
+     * @param {number} y2
+     */
+    applyCutStroke(x1, y1, x2, y2) {
+      const dist = Math.hypot(x2 - x1, y2 - y1);
+      if (dist < 2) return;
+
+      this.cutTrails.push({ x1, y1, x2, y2, life: 0.35 });
+      this.carveCutLine(x1, y1, x2, y2);
+      this.severEdgesAlongLine(x1, y1, x2, y2);
+
+      const now = performance.now();
+      if (now - this.lastSliceSoundAt > 70) {
+        this.lastSliceSoundAt = now;
+        this.audio.slice();
+      }
+
+      this.checkDetachedRegions();
+    }
+
+    /**
+     * @param {number} x1
+     * @param {number} y1
+     * @param {number} x2
+     * @param {number} y2
+     */
+    carveCutLine(x1, y1, x2, y2) {
+      this.sheetCtx.save();
+      this.sheetCtx.globalCompositeOperation = "destination-out";
+      this.sheetCtx.lineWidth = CUT_WIDTH;
+      this.sheetCtx.lineCap = "round";
+      this.sheetCtx.lineJoin = "round";
+      this.sheetCtx.beginPath();
+      this.sheetCtx.moveTo(x1, y1);
+      this.sheetCtx.lineTo(x2, y2);
+      this.sheetCtx.stroke();
+      this.sheetCtx.restore();
+    }
+
+    /**
+     * @param {number} x1
+     * @param {number} y1
+     * @param {number} x2
+     * @param {number} y2
+     */
+    severEdgesAlongLine(x1, y1, x2, y2) {
+      const minX = Math.min(x1, x2) - CUT_EDGE_PAD;
+      const maxX = Math.max(x1, x2) + CUT_EDGE_PAD;
+      const minY = Math.min(y1, y2) - CUT_EDGE_PAD;
+      const maxY = Math.max(y1, y2) + CUT_EDGE_PAD;
+
+      for (let row = 1; row < this.rows; row += 1) {
+        const y = row * CHUNK;
+        if (y < minY || y > maxY) continue;
+        const ix = lineIntersectY(x1, y1, x2, y2, y);
+        if (ix === null || ix < minX - CUT_EDGE_PAD || ix > maxX + CUT_EDGE_PAD) {
+          continue;
+        }
+        const colStart = Math.max(
+          0,
+          Math.floor((ix - CUT_EDGE_PAD) / CHUNK),
+        );
+        const colEnd = Math.min(
+          this.cols - 1,
+          Math.floor((ix + CUT_EDGE_PAD) / CHUNK),
+        );
+        for (let col = colStart; col <= colEnd; col += 1) {
+          this.cutEdges.add(`h:${col}:${row}`);
+        }
+      }
+
+      for (let col = 1; col < this.cols; col += 1) {
+        const x = col * CHUNK;
+        if (x < minX || x > maxX) continue;
+        const iy = lineIntersectX(x1, y1, x2, y2, x);
+        if (iy === null || iy < minY - CUT_EDGE_PAD || iy > maxY + CUT_EDGE_PAD) {
+          continue;
+        }
+        const rowStart = Math.max(
+          0,
+          Math.floor((iy - CUT_EDGE_PAD) / CHUNK),
+        );
+        const rowEnd = Math.min(
+          this.rows - 1,
+          Math.floor((iy + CUT_EDGE_PAD) / CHUNK),
+        );
+        for (let row = rowStart; row <= rowEnd; row += 1) {
+          this.cutEdges.add(`v:${col}:${row}`);
+        }
+      }
+    }
+
+    /** @param {number} col @param {number} row @param {number} dcol @param {number} drow */
+    isEdgeCut(col, row, dcol, drow) {
+      if (dcol === 1) return this.cutEdges.has(`v:${col + 1}:${row}`);
+      if (dcol === -1) return this.cutEdges.has(`v:${col}:${row}`);
+      if (drow === 1) return this.cutEdges.has(`h:${col}:${row + 1}`);
+      if (drow === -1) return this.cutEdges.has(`h:${col}:${row}`);
+      return false;
+    }
+
+    checkDetachedRegions() {
+      const weapon = WEAPONS.knife;
+      const visited = new Uint8Array(this.chunks.length);
+      /** @type {number[]} */
+      const queue = [];
+
+      for (let i = 0; i < this.chunks.length; i += 1) {
+        const chunk = this.chunks[i];
+        if (!chunk.alive || chunk.flying) continue;
+        const onBorder =
+          chunk.col === 0 ||
+          chunk.row === 0 ||
+          chunk.col === this.cols - 1 ||
+          chunk.row === this.rows - 1;
+        if (!onBorder) continue;
+        visited[i] = 1;
+        queue.push(i);
+      }
+
+      while (queue.length) {
+        const idx = queue.pop();
+        const chunk = this.chunks[idx];
+        const neighbors = [
+          [chunk.col + 1, chunk.row, 1, 0],
+          [chunk.col - 1, chunk.row, -1, 0],
+          [chunk.col, chunk.row + 1, 0, 1],
+          [chunk.col, chunk.row - 1, 0, -1],
+        ];
+        for (const [ncol, nrow, dcol, drow] of neighbors) {
+          if (ncol < 0 || nrow < 0 || ncol >= this.cols || nrow >= this.rows) {
+            continue;
+          }
+          if (this.isEdgeCut(chunk.col, chunk.row, dcol, drow)) continue;
+          const nIdx = nrow * this.cols + ncol;
+          const neighbor = this.chunks[nIdx];
+          if (!neighbor || !neighbor.alive || neighbor.flying || visited[nIdx]) {
+            continue;
+          }
+          visited[nIdx] = 1;
+          queue.push(nIdx);
+        }
+      }
+
+      /** @type {Map<number, Chunk[]>} */
+      const components = new Map();
+      for (let i = 0; i < this.chunks.length; i += 1) {
+        const chunk = this.chunks[i];
+        if (!chunk.alive || chunk.flying || visited[i]) continue;
+
+        /** @type {Chunk[]} */
+        const group = [];
+        /** @type {number[]} */
+        const compQueue = [i];
+        visited[i] = 1;
+
+        while (compQueue.length) {
+          const cIdx = compQueue.pop();
+          const c = this.chunks[cIdx];
+          group.push(c);
+
+          const nbrs = [
+            [c.col + 1, c.row, 1, 0],
+            [c.col - 1, c.row, -1, 0],
+            [c.col, c.row + 1, 0, 1],
+            [c.col, c.row - 1, 0, -1],
+          ];
+          for (const [ncol, nrow, dcol, drow] of nbrs) {
+            if (
+              ncol < 0 ||
+              nrow < 0 ||
+              ncol >= this.cols ||
+              nrow >= this.rows
+            ) {
+              continue;
+            }
+            if (this.isEdgeCut(c.col, c.row, dcol, drow)) continue;
+            const nIdx = nrow * this.cols + ncol;
+            const neighbor = this.chunks[nIdx];
+            if (
+              !neighbor ||
+              !neighbor.alive ||
+              neighbor.flying ||
+              visited[nIdx]
+            ) {
+              continue;
+            }
+            visited[nIdx] = 1;
+            compQueue.push(nIdx);
+          }
+        }
+
+        if (group.length > 0) {
+          components.set(i, group);
+        }
+      }
+
+      for (const group of components.values()) {
+        let cx = 0;
+        let cy = 0;
+        for (const chunk of group) {
+          cx += chunk.ox + chunk.w / 2;
+          cy += chunk.oy + chunk.h / 2;
+        }
+        cx /= group.length;
+        cy /= group.length;
+
+        for (const chunk of group) {
+          const mx = chunk.ox + chunk.w / 2;
+          const my = chunk.oy + chunk.h / 2;
+          this.launchChunk(chunk, cx, cy, weapon);
+          this.sparks.push({
+            x: mx,
+            y: my,
+            vx: (Math.random() - 0.5) * 320,
+            vy: -Math.random() * 260,
+            life: 0.2 + Math.random() * 0.2,
+          });
+        }
+        this.shake = Math.min(1, this.shake + Math.min(0.4, group.length * 0.015));
+      }
+    }
+
+    /**
+     * @param {Chunk} chunk
+     * @param {number} cx
+     * @param {number} cy
+     * @param {Weapon} weapon
+     */
+    launchChunk(chunk, cx, cy, weapon) {
+      const mx = chunk.ox + chunk.w / 2;
+      const my = chunk.oy + chunk.h / 2;
+      chunk.flying = true;
+      chunk.x = chunk.ox;
+      chunk.y = chunk.oy;
+      const angle =
+        Math.atan2(my - cy, mx - cx) + (Math.random() - 0.5) * 0.8;
+      const [kbMin, kbMax] = weapon.knockback;
+      const [liftMin, liftMax] = weapon.lift;
+      const speed = randRange(kbMin, kbMax);
+      chunk.vx = Math.cos(angle) * speed;
+      chunk.vy = Math.sin(angle) * speed - randRange(liftMin, liftMax);
+      chunk.vr = (Math.random() - 0.5) * 14;
+      this.flying.push(chunk);
+      this.sheetCtx.clearRect(chunk.ox, chunk.oy, chunk.w, chunk.h);
+      this.destroyed += 1;
+      this.score += weapon.scorePerChunk;
     }
 
     /**
@@ -549,9 +1204,6 @@
       const minRow = Math.max(0, Math.floor((cy - pad) / CHUNK));
       const maxRow = Math.min(this.rows - 1, Math.floor((cy + pad) / CHUNK));
 
-      const [kbMin, kbMax] = weapon.knockback;
-      const [liftMin, liftMax] = weapon.lift;
-
       let hits = 0;
       for (let row = minRow; row <= maxRow; row += 1) {
         for (let col = minCol; col <= maxCol; col += 1) {
@@ -562,32 +1214,14 @@
           const my = chunk.oy + chunk.h / 2;
           let hit = false;
           for (const p of pellets) {
-            const dx = mx - p.x;
-            const dy = my - p.y;
-            if (dx * dx + dy * dy <= p.r * p.r) {
+            if (pelletHitsChunk(p.x, p.y, p.r, chunk)) {
               hit = true;
               break;
             }
           }
           if (!hit) continue;
 
-          chunk.flying = true;
-          chunk.x = chunk.ox;
-          chunk.y = chunk.oy;
-          const angle =
-            Math.atan2(my - cy, mx - cx) + (Math.random() - 0.5) * 0.8;
-          const speed = randRange(kbMin, kbMax);
-          chunk.vx = Math.cos(angle) * speed;
-          chunk.vy = Math.sin(angle) * speed - randRange(liftMin, liftMax);
-          chunk.vr = (Math.random() - 0.5) * 14;
-          this.flying.push(chunk);
-
-          // Punch a hole in the intact sheet once — not every frame.
-          this.sheetCtx.clearRect(chunk.ox, chunk.oy, chunk.w, chunk.h);
-
-          hits += 1;
-          this.destroyed += 1;
-          this.score += weapon.scorePerChunk;
+          this.launchChunk(chunk, cx, cy, weapon);
 
           this.sparks.push({
             x: mx,
@@ -596,6 +1230,8 @@
             vy: -Math.random() * 420,
             life: 0.25 + Math.random() * 0.3,
           });
+
+          hits += 1;
         }
       }
 
@@ -623,13 +1259,15 @@
       const dt = Math.min(0.033, (ts - this.lastTs) / 1000);
       this.lastTs = ts;
 
+      this.syncAim();
+
       const elapsed = ts - this.startedAt;
       const remaining = Math.max(0, this.durationMs - elapsed);
       if (!this.ended && remaining <= 0) {
         this.endRound();
       }
 
-      if (!this.ended && this.pointer.down) {
+      if (!this.ended && this.pointer.down && this.weaponId !== "knife" && this.weaponId !== "grenade") {
         this.tryFire();
       }
 
@@ -646,6 +1284,24 @@
 
     simulate(dt) {
       this.shake *= Math.pow(0.04, dt);
+      this.povFlash = Math.max(0, this.povFlash - dt * 3.2);
+      this.povPunch = Math.max(0, this.povPunch - dt * 4.5);
+
+      for (let i = this.grenades.length - 1; i >= 0; i -= 1) {
+        const grenade = this.grenades[i];
+        grenade.t += dt;
+        grenade.spin += dt * 14;
+        if (grenade.t >= grenade.duration) {
+          const pose = grenadePose(grenade);
+          this.grenades.splice(i, 1);
+          this.detonateGrenade(pose.x, pose.y);
+        }
+      }
+
+      for (let i = this.explosions.length - 1; i >= 0; i -= 1) {
+        this.explosions[i].life -= dt;
+        if (this.explosions[i].life <= 0) this.explosions.splice(i, 1);
+      }
 
       for (let i = this.flying.length - 1; i >= 0; i -= 1) {
         const chunk = this.flying[i];
@@ -676,17 +1332,28 @@
         spark.y += spark.vy * dt;
         if (spark.life <= 0) this.sparks.splice(i, 1);
       }
+
+      for (let i = this.cutTrails.length - 1; i >= 0; i -= 1) {
+        this.cutTrails[i].life -= dt;
+        if (this.cutTrails[i].life <= 0) this.cutTrails.splice(i, 1);
+      }
     }
 
     draw() {
       const ctx = this.ctx;
       const sx = (Math.random() - 0.5) * this.shake * 10;
       const sy = (Math.random() - 0.5) * this.shake * 10;
+      const punch = this.povPunch * 0.05;
 
       ctx.fillStyle = "#0b0c10";
       ctx.fillRect(0, 0, this.viewW, this.viewH);
 
       ctx.save();
+      if (punch > 0) {
+        ctx.translate(this.viewW / 2, this.viewH / 2);
+        ctx.scale(1 + punch, 1 + punch);
+        ctx.translate(-this.viewW / 2, -this.viewH / 2);
+      }
       ctx.translate(sx, sy);
 
       // One blit for the whole intact page (holes already punched).
@@ -721,7 +1388,61 @@
         ctx.globalAlpha = 1;
       }
 
+      if (this.cutTrails.length) {
+        ctx.strokeStyle = "rgba(244, 240, 230, 0.85)";
+        ctx.lineWidth = 2;
+        ctx.lineCap = "round";
+        for (let i = 0; i < this.cutTrails.length; i += 1) {
+          const cut = this.cutTrails[i];
+          ctx.globalAlpha = Math.min(1, cut.life * 3);
+          ctx.beginPath();
+          ctx.moveTo(cut.x1, cut.y1);
+          ctx.lineTo(cut.x2, cut.y2);
+          ctx.stroke();
+        }
+        ctx.globalAlpha = 1;
+      }
+
+      for (let i = 0; i < this.grenades.length; i += 1) {
+        const grenade = this.grenades[i];
+        const pose = grenadePose(grenade);
+        const r = 14 * pose.scale;
+        ctx.save();
+        ctx.translate(pose.x, pose.y);
+        ctx.rotate(grenade.spin);
+        ctx.fillStyle = "#4a5a32";
+        ctx.beginPath();
+        ctx.ellipse(0, 0, r, r * 1.15, 0, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = "#c4a24a";
+        ctx.fillRect(-r * 0.35, -r * 1.35, r * 0.7, r * 0.45);
+        ctx.strokeStyle = "rgba(0,0,0,0.35)";
+        ctx.lineWidth = 1.5;
+        ctx.stroke();
+        ctx.restore();
+      }
+
+      for (let i = 0; i < this.explosions.length; i += 1) {
+        const ring = this.explosions[i];
+        const progress = 1 - ring.life / ring.maxLife;
+        const radius = ring.r * progress;
+        ctx.strokeStyle = `rgba(255, 120, 50, ${(1 - progress) * 0.85})`;
+        ctx.lineWidth = 4 + progress * 10;
+        ctx.beginPath();
+        ctx.arc(ring.x, ring.y, radius, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.fillStyle = `rgba(255, 180, 80, ${(1 - progress) * 0.25})`;
+        ctx.beginPath();
+        ctx.arc(ring.x, ring.y, radius * 0.55, 0, Math.PI * 2);
+        ctx.fill();
+      }
+
       ctx.restore();
+
+      if (this.povFlash > 0) {
+        ctx.fillStyle = `rgba(255, 150, 70, ${this.povFlash * 0.5})`;
+        ctx.fillRect(0, 0, this.viewW, this.viewH);
+      }
     }
 
     /**

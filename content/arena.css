@@ -216,7 +216,9 @@
   bottom: 24px;
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: 6px;
+  max-height: calc(100vh - 48px);
+  overflow-y: auto;
   pointer-events: none;
   z-index: 2;
 }
@@ -224,8 +226,8 @@
 #destroy-everything-root .de-weapon-slot {
   display: flex;
   flex-direction: column;
-  gap: 6px;
-  padding: 8px 10px;
+  gap: 4px;
+  padding: 6px 8px;
   border: 1px solid rgba(244, 240, 230, 0.2);
   background: rgba(0, 0, 0, 0.35);
   opacity: 0.55;
@@ -257,9 +259,98 @@
 }
 
 #destroy-everything-root .de-weapon-name {
-  font-size: 11px;
-  letter-spacing: 0.1em;
+  font-size: 10px;
+  letter-spacing: 0.08em;
   text-transform: uppercase;
+}
+
+#destroy-everything-root[data-weapon="knife"] .de-aim-ring {
+  border-radius: 2px;
+  inset: 10px 4px;
+  border-color: rgba(220, 230, 240, 0.9);
+  transform: rotate(-35deg);
+}
+
+#destroy-everything-root[data-weapon="knife"] .de-aim::before,
+#destroy-everything-root[data-weapon="knife"] .de-aim::after {
+  opacity: 0.35;
+}
+
+#destroy-everything-root[data-weapon="uzi"] .de-aim-flash {
+  background: radial-gradient(circle, rgba(255, 200, 80, 0.45), transparent 70%);
+}
+
+#destroy-everything-root[data-weapon="grenade"] .de-aim-ring {
+  border-style: dashed;
+  border-color: rgba(255, 140, 60, 0.75);
+}
+
+#destroy-everything-root .de-pov-arm {
+  position: absolute;
+  right: 18px;
+  bottom: 10px;
+  width: 88px;
+  height: 72px;
+  pointer-events: none;
+  z-index: 3;
+  opacity: 0;
+  transform: translateY(12px);
+  transition: opacity 160ms ease, transform 160ms ease;
+}
+
+#destroy-everything-root .de-pov-arm.is-visible {
+  opacity: 1;
+  transform: translateY(0);
+}
+
+#destroy-everything-root .de-pov-hand {
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  width: 56px;
+  height: 44px;
+  border-radius: 10px 10px 4px 4px;
+  background: linear-gradient(160deg, #5a4a3a, #2a2218);
+  border: 1px solid rgba(244, 240, 230, 0.2);
+  transform-origin: 70% 90%;
+  transition: transform 180ms cubic-bezier(0.2, 0.85, 0.3, 1);
+}
+
+#destroy-everything-root .de-pov-arm.is-throwing .de-pov-hand {
+  transform: rotate(-28deg) translate(-18px, -22px) scale(1.05);
+}
+
+#destroy-everything-root .de-pov-flash {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  z-index: 6;
+  opacity: 0;
+  background: radial-gradient(
+    circle at 72% 92%,
+    rgba(255, 200, 120, 0.75),
+    rgba(255, 100, 40, 0.35) 35%,
+    transparent 70%
+  );
+}
+
+#destroy-everything-root .de-pov-flash.is-active {
+  animation: de-pov-boom 280ms ease-out forwards;
+}
+
+@keyframes de-pov-boom {
+  0% {
+    opacity: 0;
+    transform: scale(0.85);
+  }
+  18% {
+    opacity: 1;
+    transform: scale(1.04);
+  }
+  100% {
+    opacity: 0;
+    transform: scale(1.12);
+  }
 }
 
 #destroy-everything-root .de-weapon-slot[data-weapon="pump"] .de-pump-track {
