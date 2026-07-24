@@ -5,14 +5,65 @@
   const CHUNK = 32;
   const GRAVITY = 2200;
   const AIR_DRAG = 0.995;
-  const BLAST_RADIUS = 72;
-  const PELLET_SPREAD = 0.28;
-  const PELLET_COUNT = 9;
-  const FIRE_COOLDOWN_MS = 420;
   const PUMP_ANIM_MS = 180;
-  const SCORE_PER_CHUNK = 12;
   const HUD_EVERY_MS = 100;
   const MAX_DPR = 1.5;
+
+  /** @typedef {"pump" | "magnum"} WeaponId */
+
+  /**
+   * @typedef {{
+   *  id: WeaponId,
+   *  label: string,
+   *  cooldownMs: number,
+   *  pelletCount: number,
+   *  spreadRadius: number,
+   *  pelletRadius: [number, number],
+   *  centerRadius: number,
+   *  knockback: [number, number],
+   *  lift: [number, number],
+   *  shake: number,
+   *  scorePerChunk: number,
+   * }} Weapon
+   */
+
+  /** @type {Record<WeaponId, Weapon>} */
+  const WEAPONS = {
+    pump: {
+      id: "pump",
+      label: "Pump",
+      cooldownMs: 420,
+      pelletCount: 9,
+      spreadRadius: 110,
+      pelletRadius: [8, 18],
+      centerRadius: 0,
+      knockback: [420, 680],
+      lift: [220, 340],
+      shake: 0.55,
+      scorePerChunk: 12,
+    },
+    magnum: {
+      id: "magnum",
+      label: "Magnum .45",
+      cooldownMs: 520,
+      pelletCount: 1,
+      spreadRadius: 0,
+      pelletRadius: [22, 28],
+      centerRadius: 0,
+      knockback: [780, 1100],
+      lift: [380, 520],
+      shake: 0.75,
+      scorePerChunk: 18,
+    },
+  };
+
+  /**
+   * @param {number} min
+   * @param {number} max
+   */
+  function randRange(min, max) {
+    return min + Math.random() * (max - min);
+  }
 
   /** @type {GameSession | null} */
   let session = null;
@@ -88,6 +139,46 @@
       osc.stop(t + 0.1);
     }
 
+    magnum() {
+      const ctx = this.ensure();
+      const t = ctx.currentTime;
+
+      const noise = ctx.createBufferSource();
+      const buffer = ctx.createBuffer(1, ctx.sampleRate * 0.12, ctx.sampleRate);
+      const data = buffer.getChannelData(0);
+      for (let i = 0; i < data.length; i += 1) {
+        data[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / data.length, 3);
+      }
+      noise.buffer = buffer;
+
+      const filter = ctx.createBiquadFilter();
+      filter.type = "bandpass";
+      filter.frequency.setValueAtTime(2400, t);
+      filter.Q.setValueAtTime(0.8, t);
+
+      const gain = ctx.createGain();
+      gain.gain.setValueAtTime(0.45, t);
+      gain.gain.exponentialRampToValueAtTime(0.001, t + 0.12);
+
+      noise.connect(filter);
+      filter.connect(gain);
+      gain.connect(ctx.destination);
+      noise.start(t);
+      noise.stop(t + 0.14);
+
+      const osc = ctx.createOscillator();
+      osc.type = "sine";
+      osc.frequency.setValueAtTime(62, t);
+      osc.frequency.exponentialRampToValueAtTime(28, t + 0.14);
+      const og = ctx.createGain();
+      og.gain.setValueAtTime(0.35, t);
+      og.gain.exponentialRampToValueAtTime(0.001, t + 0.16);
+      osc.connect(og);
+      og.connect(ctx.destination);
+      osc.start(t);
+      osc.stop(t + 0.18);
+    }
+
     end() {
       const ctx = this.ensure();
       const t = ctx.currentTime;
@@ -128,6 +219,8 @@
       this.destroyed = 0;
       this.totalChunks = 0;
       this.ended = false;
+      /** @type {WeaponId} */
+      this.weaponId = "pump";
       this.lastFireAt = 0;
       this.shake = 0;
       this.pointer = { x: 0, y: 0, down: false };
@@ -176,11 +269,26 @@
 
       this.hint = document.createElement("div");
       this.hint.className = "de-hint";
-      this.hint.textContent = "Click to blast · Esc to bail";
+      this.hint.textContent =
+        "1 Pump · 2 Magnum · Click to fire · Esc to bail";
 
-      this.pump = document.createElement("div");
-      this.pump.className = "de-pump";
-      this.pump.innerHTML = `<div class="de-pump-track"><div class="de-pump-slide"></div></div>`;
+      this.weaponRack = document.createElement("div");
+      this.weaponRack.className = "de-weapon-rack";
+      this.weaponRack.innerHTML = `
+        <div class="de-weapon-slot is-active" data-weapon="pump">
+          <div class="de-weapon-label">
+            <span class="de-weapon-key">1</span>
+            <span class="de-weapon-name">Pump</span>
+          </div>
+          <div class="de-pump-track"><div class="de-pump-slide"></div></div>
+        </div>
+        <div class="de-weapon-slot" data-weapon="magnum">
+          <div class="de-weapon-label">
+            <span class="de-weapon-key">2</span>
+            <span class="de-weapon-name">Magnum .45</span>
+          </div>
+        </div>
+      `;
 
       this.endScreen = document.createElement("div");
       this.endScreen.className = "de-end";
@@ -197,7 +305,7 @@
         this.canvas,
         this.hud,
         this.hint,
-        this.pump,
+        this.weaponRack,
         this.aim,
         this.endScreen,
       );
@@ -209,6 +317,8 @@
       this.finalEl = this.endScreen.querySelector("[data-final]");
       this.subEl = this.endScreen.querySelector("[data-sub]");
       this.closeBtn = this.endScreen.querySelector("[data-close]");
+      this.pumpSlot = this.weaponRack.querySelector('[data-weapon="pump"]');
+      this.weaponSlots = this.weaponRack.querySelectorAll(".de-weapon-slot");
 
       this.onKeyDown = this.onKeyDown.bind(this);
       this.onPointerMove = this.onPointerMove.bind(this);
@@ -319,7 +429,37 @@
         event.preventDefault();
         event.stopPropagation();
         this.destroy();
+        return;
       }
+      if (this.ended) return;
+      if (event.key === "1") {
+        event.preventDefault();
+        event.stopPropagation();
+        this.setWeapon("pump");
+        return;
+      }
+      if (event.key === "2") {
+        event.preventDefault();
+        event.stopPropagation();
+        this.setWeapon("magnum");
+      }
+    }
+
+    /** @param {WeaponId} id */
+    setWeapon(id) {
+      if (this.weaponId === id) return;
+      this.weaponId = id;
+      for (const slot of this.weaponSlots) {
+        slot.classList.toggle(
+          "is-active",
+          slot.getAttribute("data-weapon") === id,
+        );
+      }
+    }
+
+    /** @returns {Weapon} */
+    activeWeapon() {
+      return WEAPONS[this.weaponId];
     }
 
     onPointerMove(event) {
@@ -348,43 +488,69 @@
 
     tryFire() {
       if (this.ended) return;
+      const weapon = this.activeWeapon();
       const now = performance.now();
-      if (now - this.lastFireAt < FIRE_COOLDOWN_MS) return;
+      if (now - this.lastFireAt < weapon.cooldownMs) return;
       this.lastFireAt = now;
-      this.shake = Math.min(1, this.shake + 0.55);
-      this.pump.classList.add("is-pumping");
-      window.setTimeout(() => this.pump.classList.remove("is-pumping"), PUMP_ANIM_MS);
+      this.shake = Math.min(1, this.shake + weapon.shake);
       this.flashAim();
-      this.audio.blast();
-      window.setTimeout(() => this.audio.pump(), 90);
-      this.applyBlast(this.pointer.x, this.pointer.y);
+
+      if (weapon.id === "pump") {
+        this.pumpSlot.classList.add("is-pumping");
+        window.setTimeout(
+          () => this.pumpSlot.classList.remove("is-pumping"),
+          PUMP_ANIM_MS,
+        );
+        this.audio.blast();
+        window.setTimeout(() => this.audio.pump(), 90);
+      } else {
+        this.audio.magnum();
+      }
+
+      this.applyBlast(this.pointer.x, this.pointer.y, weapon);
     }
 
-    applyBlast(cx, cy) {
+    /**
+     * @param {number} cx
+     * @param {number} cy
+     * @param {Weapon} weapon
+     */
+    applyBlast(cx, cy, weapon) {
       const pellets = [];
-      for (let i = 0; i < PELLET_COUNT; i += 1) {
-        const angle = (Math.random() - 0.5) * PELLET_SPREAD * Math.PI;
-        const dist = Math.random() * BLAST_RADIUS;
+      const [prMin, prMax] = weapon.pelletRadius;
+
+      for (let i = 0; i < weapon.pelletCount; i += 1) {
+        let px = cx;
+        let py = cy;
+        if (weapon.spreadRadius > 0) {
+          const angle = Math.random() * Math.PI * 2;
+          const dist = Math.sqrt(Math.random()) * weapon.spreadRadius;
+          px += Math.cos(angle) * dist;
+          py += Math.sin(angle) * dist;
+        }
         pellets.push({
-          x:
-            cx +
-            Math.cos(angle - Math.PI / 2) * dist * 0.15 +
-            (Math.random() - 0.5) * 18,
-          y:
-            cy +
-            Math.sin(angle + Math.PI / 2) * dist * 0.05 +
-            (Math.random() - 0.5) * 18,
-          r: 10 + Math.random() * 16,
+          x: px,
+          y: py,
+          r: randRange(prMin, prMax),
         });
       }
-      pellets.push({ x: cx, y: cy, r: BLAST_RADIUS * 0.55 });
 
-      // Only test chunks near the blast instead of scanning the whole grid.
-      const pad = BLAST_RADIUS + 24;
+      if (weapon.centerRadius > 0) {
+        pellets.push({ x: cx, y: cy, r: weapon.centerRadius });
+      }
+
+      let maxPelletR = 0;
+      for (const p of pellets) {
+        if (p.r > maxPelletR) maxPelletR = p.r;
+      }
+      const pad = weapon.spreadRadius + maxPelletR + 24;
       const minCol = Math.max(0, Math.floor((cx - pad) / CHUNK));
       const maxCol = Math.min(this.cols - 1, Math.floor((cx + pad) / CHUNK));
       const minRow = Math.max(0, Math.floor((cy - pad) / CHUNK));
       const maxRow = Math.min(this.rows - 1, Math.floor((cy + pad) / CHUNK));
+
+      const [kbMin, kbMax] = weapon.knockback;
+      const [liftMin, liftMax] = weapon.lift;
 
       let hits = 0;
       for (let row = minRow; row <= maxRow; row += 1) {
@@ -410,9 +576,9 @@
           chunk.y = chunk.oy;
           const angle =
             Math.atan2(my - cy, mx - cx) + (Math.random() - 0.5) * 0.8;
-          const speed = 420 + Math.random() * 680;
+          const speed = randRange(kbMin, kbMax);
           chunk.vx = Math.cos(angle) * speed;
-          chunk.vy = Math.sin(angle) * speed - (220 + Math.random() * 340);
+          chunk.vy = Math.sin(angle) * speed - randRange(liftMin, liftMax);
           chunk.vr = (Math.random() - 0.5) * 14;
           this.flying.push(chunk);
 
@@ -421,7 +587,7 @@
 
           hits += 1;
           this.destroyed += 1;
-          this.score += SCORE_PER_CHUNK;
+          this.score += weapon.scorePerChunk;
 
           this.sparks.push({
             x: mx,

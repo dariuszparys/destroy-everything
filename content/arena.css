@@ -210,22 +210,64 @@
   color: #111;
 }
 
-#destroy-everything-root .de-pump {
+#destroy-everything-root .de-weapon-rack {
   position: absolute;
   right: 28px;
   bottom: 24px;
-  width: 120px;
-  height: 36px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
   pointer-events: none;
   z-index: 2;
-  opacity: 0.9;
 }
 
-#destroy-everything-root .de-pump-track {
-  position: absolute;
-  inset: 0;
-  border: 1px solid rgba(244, 240, 230, 0.35);
+#destroy-everything-root .de-weapon-slot {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 8px 10px;
+  border: 1px solid rgba(244, 240, 230, 0.2);
   background: rgba(0, 0, 0, 0.35);
+  opacity: 0.55;
+  transition: opacity 120ms ease, border-color 120ms ease;
+}
+
+#destroy-everything-root .de-weapon-slot.is-active {
+  opacity: 1;
+  border-color: rgba(255, 106, 61, 0.65);
+}
+
+#destroy-everything-root .de-weapon-label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+#destroy-everything-root .de-weapon-key {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 18px;
+  height: 18px;
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: 0;
+  border: 1px solid rgba(244, 240, 230, 0.35);
+  opacity: 0.85;
+}
+
+#destroy-everything-root .de-weapon-name {
+  font-size: 11px;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+}
+
+#destroy-everything-root .de-weapon-slot[data-weapon="pump"] .de-pump-track {
+  position: relative;
+  width: 120px;
+  height: 28px;
+  border: 1px solid rgba(244, 240, 230, 0.25);
+  background: rgba(0, 0, 0, 0.25);
 }
 
 #destroy-everything-root .de-pump-slide {
@@ -233,13 +275,13 @@
   top: 4px;
   left: 4px;
   width: 42px;
-  height: 26px;
+  height: calc(100% - 8px);
   background: #ff6a3d;
   transform: translateX(0);
   transition: transform 90ms cubic-bezier(0.2, 0.8, 0.2, 1);
 }
 
-#destroy-everything-root .de-pump.is-pumping .de-pump-slide {
+#destroy-everything-root .de-weapon-slot[data-weapon="pump"].is-pumping .de-pump-slide {
   transform: translateX(66px);
   transition: transform 140ms cubic-bezier(0.15, 0.85, 0.25, 1);
 }

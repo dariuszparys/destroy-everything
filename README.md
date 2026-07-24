@@ -13,8 +13,10 @@ Personal Chrome arcade toy: freeze the current viewport, then blast it into flyi
 
 ## Play
 
-- **Click** — pump-gun blast (auto-pump between shots)
+- **Click** — fire the active weapon (auto-pump between shots on the pump gun)
 - **Hold** — keep firing on cooldown
+- **1** — pump shotgun (wide splatter, 9 pellets)
+- **2** — Magnum .45 (tight single hit, stronger knockback)
 - **Esc** — close the arena (page underneath is untouched)
 - Timer hits zero → score screen → **Close arena**
 
