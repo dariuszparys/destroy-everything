@@ -161,6 +161,21 @@
     return dx * dx + dy * dy <= pr * pr;
   }
 
+  /**
+   * @param {number} r
+   * @param {number} g
+   * @param {number} b
+   */
+  function relativeLuminance(r, g, b) {
+    const channel = (c) => {
+      const s = c / 255;
+      return s <= 0.03928 ? s / 12.92 : ((s + 0.055) / 1.055) ** 2.4;
+    };
+    return (
+      0.2126 * channel(r) + 0.7152 * channel(g) + 0.0722 * channel(b)
+    );
+  }
+
   /** @type {GameSession | null} */
   let session = null;
 
@@ -484,6 +499,10 @@
       this.lastCutX = 0;
       this.lastCutY = 0;
       this.lastSliceSoundAt = 0;
+      /** @type {Uint8ClampedArray | null} */
+      this.lumaData = null;
+      this.lumaW = 0;
+      this.lumaH = 0;
       /** @type {Chunk[]} */
       this.chunks = [];
       /** @type {Chunk[]} */
@@ -635,6 +654,8 @@
     async start() {
       await this.ready;
       this.layout();
+      this.buildLumaMap();
+      this.applyUiTheme();
       this.buildChunks();
       this.startedAt = performance.now();
       this.lastTs = this.startedAt;
@@ -663,6 +684,67 @@
       this.drawH = this.viewH;
       this.imgScaleX = this.image.naturalWidth / this.drawW;
       this.imgScaleY = this.image.naturalHeight / this.drawH;
+    }
+
+    buildLumaMap() {
+      const scale = 4;
+      this.lumaW = Math.max(1, Math.ceil(this.viewW / scale));
+      this.lumaH = Math.max(1, Math.ceil(this.viewH / scale));
+      const canvas = document.createElement("canvas");
+      canvas.width = this.lumaW;
+      canvas.height = this.lumaH;
+      const ctx = canvas.getContext("2d", { willReadFrequently: true });
+      ctx.drawImage(this.image, 0, 0, this.lumaW, this.lumaH);
+      this.lumaData = ctx.getImageData(0, 0, this.lumaW, this.lumaH).data;
+    }
+
+    /**
+     * @param {number} x
+     * @param {number} y
+     * @param {number} w
+     * @param {number} h
+     */
+    sampleRegionLuminance(x, y, w, h) {
+      if (!this.lumaData) return 0;
+      const x0 = Math.max(0, Math.floor((x / this.viewW) * this.lumaW));
+      const y0 = Math.max(0, Math.floor((y / this.viewH) * this.lumaH));
+      const x1 = Math.max(
+        x0,
+        Math.min(this.lumaW, Math.ceil(((x + w) / this.viewW) * this.lumaW)),
+      );
+      const y1 = Math.max(
+        y0,
+        Math.min(this.lumaH, Math.ceil(((y + h) / this.viewH) * this.lumaH)),
+      );
+      let sum = 0;
+      let count = 0;
+      for (let row = y0; row < y1; row += 1) {
+        for (let col = x0; col < x1; col += 2) {
+          const i = (row * this.lumaW + col) * 4;
+          sum += relativeLuminance(
+            this.lumaData[i],
+            this.lumaData[i + 1],
+            this.lumaData[i + 2],
+          );
+          count += 1;
+        }
+      }
+      return count ? sum / count : 0;
+    }
+
+    applyUiTheme() {
+      const zones = [
+        [22, 18, 220, 70],
+        [this.viewW - 240, 18, 220, 90],
+        [22, this.viewH - 44, 420, 36],
+      ];
+      let sum = 0;
+      for (const [x, y, w, h] of zones) {
+        sum += this.sampleRegionLuminance(x, y, w, h);
+      }
+      const theme = sum / zones.length > 0.52 ? "light" : "dark";
+      this.hud.dataset.uiTheme = theme;
+      this.hint.dataset.uiTheme = theme;
     }
 
     buildChunks() {
