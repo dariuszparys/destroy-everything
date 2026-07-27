@@ -19,6 +19,9 @@
   const PLAYER_HEIGHT = 112;
   const MUZZLE_LEN = 52;
   const PENGUIN_SRC = chrome.runtime.getURL("content/assets/killer-penguin.png");
+  const PENGUIN_LIGHT_SRC = chrome.runtime.getURL(
+    "content/assets/killer-penguin-light.png",
+  );
 
   /** @typedef {"pump" | "magnum" | "uzi" | "knife" | "grenade" | "dynamite"} WeaponId */
 
@@ -672,6 +675,7 @@
       `;
       this.penguinWeapon = this.penguin.querySelector(".de-penguin-weapon");
       this.penguinInner = this.penguin.querySelector(".de-penguin-inner");
+      this.penguinBody = this.penguin.querySelector(".de-penguin-body");
 
       this.povFlashEl = document.createElement("div");
       this.povFlashEl.className = "de-pov-flash";
@@ -875,6 +879,8 @@
       for (const el of [this.hud, this.hint, this.weaponRack, this.aim, this.penguin]) {
         el.dataset.uiTheme = theme;
       }
+      // Dark pages need the light penguin; light pages keep the charcoal one.
+      this.penguinBody.src = theme === "dark" ? PENGUIN_LIGHT_SRC : PENGUIN_SRC;
     }
 
     buildChunks() {

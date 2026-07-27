@@ -24,7 +24,10 @@
   "permissions": ["activeTab", "scripting"],
   "web_accessible_resources": [
     {
-      "resources": ["content/assets/killer-penguin.png"],
+      "resources": [
+        "content/assets/killer-penguin.png",
+        "content/assets/killer-penguin-light.png"
+      ],
       "matches": ["<all_urls>"]
     }
   ]

@@ -345,11 +345,17 @@
   pointer-events: none;
   z-index: 3;
   will-change: transform;
-  filter: drop-shadow(0 6px 10px rgba(0, 0, 0, 0.45));
+  /* Soft silhouette rim — follows alpha, not a box */
+  filter:
+    drop-shadow(0 1px 0 rgba(244, 240, 230, 0.55))
+    drop-shadow(0 0 4px rgba(244, 240, 230, 0.28))
+    drop-shadow(0 5px 8px rgba(0, 0, 0, 0.35));
 }
 
 #destroy-everything-root .de-penguin[data-ui-theme="light"] {
-  filter: drop-shadow(0 4px 8px rgba(0, 0, 0, 0.28));
+  filter:
+    drop-shadow(0 1px 0 rgba(20, 22, 26, 0.35))
+    drop-shadow(0 4px 8px rgba(0, 0, 0, 0.22));
 }
 
 #destroy-everything-root .de-penguin-inner {
@@ -368,6 +374,10 @@
   object-fit: contain;
   user-select: none;
   -webkit-user-drag: none;
+  background: transparent;
+  border: 0;
+  outline: none;
+  box-shadow: none;
 }
 
 #destroy-everything-root .de-penguin.is-moving .de-penguin-body {
