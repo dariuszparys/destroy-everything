@@ -11,14 +11,22 @@
   const CUT_WIDTH = 4;
   const CUT_EDGE_PAD = 10;
   const GRENADE_FLIGHT_S = 0.68;
+  const DYNAMITE_FUSE_S = 3;
+  const MAX_DYNAMITE = 4;
+  const PLAYER_SPEED = 600;
+  const PLAYER_HALF_W = 42;
+  const PLAYER_BOTTOM = 18;
+  const PLAYER_HEIGHT = 112;
+  const MUZZLE_LEN = 52;
+  const PENGUIN_SRC = chrome.runtime.getURL("content/assets/killer-penguin.png");
 
-  /** @typedef {"pump" | "magnum" | "uzi" | "knife" | "grenade"} WeaponId */
+  /** @typedef {"pump" | "magnum" | "uzi" | "knife" | "grenade" | "dynamite"} WeaponId */
 
   /**
    * @typedef {{
    *  id: WeaponId,
    *  label: string,
-   *  kind: "blast" | "knife" | "grenade",
+   *  kind: "blast" | "knife" | "grenade" | "dynamite",
    *  cooldownMs: number,
    *  pelletCount: number,
    *  spreadRadius: number,
@@ -102,6 +110,20 @@
       lift: [300, 480],
       shake: 0.95,
       scorePerChunk: 14,
+    },
+    dynamite: {
+      id: "dynamite",
+      label: "Dynamite",
+      kind: "dynamite",
+      cooldownMs: 400,
+      pelletCount: 0,
+      spreadRadius: 0,
+      pelletRadius: [0, 0],
+      centerRadius: 130,
+      knockback: [640, 1100],
+      lift: [380, 560],
+      shake: 1.15,
+      scorePerChunk: 16,
     },
   };
 
@@ -411,6 +433,73 @@
       osc.stop(t + 0.32);
     }
 
+    dynamitePlace() {
+      const ctx = this.ensure();
+      const t = ctx.currentTime;
+      const noise = ctx.createBufferSource();
+      const buffer = ctx.createBuffer(1, ctx.sampleRate * 0.08, ctx.sampleRate);
+      const data = buffer.getChannelData(0);
+      for (let i = 0; i < data.length; i += 1) {
+        data[i] = (Math.random() * 2 - 1) * (1 - i / data.length) * 0.45;
+      }
+      noise.buffer = buffer;
+
+      const filter = ctx.createBiquadFilter();
+      filter.type = "lowpass";
+      filter.frequency.setValueAtTime(420, t);
+      filter.frequency.exponentialRampToValueAtTime(90, t + 0.07);
+
+      const gain = ctx.createGain();
+      gain.gain.setValueAtTime(0.22, t);
+      gain.gain.exponentialRampToValueAtTime(0.001, t + 0.08);
+
+      noise.connect(filter);
+      filter.connect(gain);
+      gain.connect(ctx.destination);
+      noise.start(t);
+      noise.stop(t + 0.09);
+    }
+
+    dynamiteExplode() {
+      const ctx = this.ensure();
+      const t = ctx.currentTime;
+
+      const noise = ctx.createBufferSource();
+      const buffer = ctx.createBuffer(1, ctx.sampleRate * 0.5, ctx.sampleRate);
+      const data = buffer.getChannelData(0);
+      for (let i = 0; i < data.length; i += 1) {
+        data[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / data.length, 1.35);
+      }
+      noise.buffer = buffer;
+
+      const filter = ctx.createBiquadFilter();
+      filter.type = "lowpass";
+      filter.frequency.setValueAtTime(900, t);
+      filter.frequency.exponentialRampToValueAtTime(55, t + 0.42);
+
+      const gain = ctx.createGain();
+      gain.gain.setValueAtTime(0.85, t);
+      gain.gain.exponentialRampToValueAtTime(0.001, t + 0.48);
+
+      noise.connect(filter);
+      filter.connect(gain);
+      gain.connect(ctx.destination);
+      noise.start(t);
+      noise.stop(t + 0.5);
+
+      const osc = ctx.createOscillator();
+      osc.type = "sine";
+      osc.frequency.setValueAtTime(36, t);
+      osc.frequency.exponentialRampToValueAtTime(16, t + 0.35);
+      const og = ctx.createGain();
+      og.gain.setValueAtTime(0.62, t);
+      og.gain.exponentialRampToValueAtTime(0.001, t + 0.4);
+      osc.connect(og);
+      og.connect(ctx.destination);
+      osc.start(t);
+      osc.stop(t + 0.42);
+    }
+
     end() {
       const ctx = this.ensure();
       const t = ctx.currentTime;
@@ -437,8 +526,21 @@
 
   /**
    * @typedef {{
+   *  x: number, y: number, t: number, duration: number
+   * }} Dynamite
+   */
+
+  /**
+   * @typedef {{
    *  x: number, y: number, r: number, life: number, maxLife: number
    * }} ExplosionRing
+   */
+
+  /**
+   * @typedef {{
+   *  x: number, y: number, vx: number, vy: number,
+   *  life: number, maxLife: number, size: number, kind: "fire" | "mist"
+   * }} BlastParticle
    */
 
   /**
@@ -492,10 +594,16 @@
       this.cutTrails = [];
       /** @type {Grenade[]} */
       this.grenades = [];
+      /** @type {Dynamite[]} */
+      this.dynamites = [];
       /** @type {ExplosionRing[]} */
       this.explosions = [];
+      /** @type {BlastParticle[]} */
+      this.blastParticles = [];
       this.povFlash = 0;
       this.povPunch = 0;
+      this.keys = { left: false, right: false };
+      this.player = { x: 0, facing: 1, aimAngle: -Math.PI / 2 };
       this.lastCutX = 0;
       this.lastCutY = 0;
       this.lastSliceSoundAt = 0;
@@ -550,11 +658,20 @@
       this.hint = document.createElement("div");
       this.hint.className = "de-hint";
       this.hint.textContent =
-        "1 Pump · 2 Magnum · 3 Knife · 4 Uzi · 5 Grenade · Esc";
+        "A/D or ←/→ move · mouse aim · 1–6 weapons · Esc";
 
-      this.povArm = document.createElement("div");
-      this.povArm.className = "de-pov-arm";
-      this.povArm.innerHTML = `<div class="de-pov-hand"></div>`;
+      this.penguin = document.createElement("div");
+      this.penguin.className = "de-penguin";
+      this.penguin.innerHTML = `
+        <div class="de-penguin-inner">
+          <img class="de-penguin-body" src="${PENGUIN_SRC}" alt="" draggable="false" />
+          <div class="de-penguin-weapon" data-weapon="pump">
+            <div class="de-penguin-muzzle"></div>
+          </div>
+        </div>
+      `;
+      this.penguinWeapon = this.penguin.querySelector(".de-penguin-weapon");
+      this.penguinInner = this.penguin.querySelector(".de-penguin-inner");
 
       this.povFlashEl = document.createElement("div");
       this.povFlashEl.className = "de-pov-flash";
@@ -593,6 +710,12 @@
             <span class="de-weapon-name">Grenade</span>
           </div>
         </div>
+        <div class="de-weapon-slot" data-weapon="dynamite">
+          <div class="de-weapon-label">
+            <span class="de-weapon-key">6</span>
+            <span class="de-weapon-name">Dynamite</span>
+          </div>
+        </div>
       `;
 
       this.endScreen = document.createElement("div");
@@ -610,7 +733,7 @@
         this.canvas,
         this.hud,
         this.hint,
-        this.povArm,
+        this.penguin,
         this.povFlashEl,
         this.weaponRack,
         this.aim,
@@ -628,6 +751,7 @@
       this.weaponSlots = this.weaponRack.querySelectorAll(".de-weapon-slot");
 
       this.onKeyDown = this.onKeyDown.bind(this);
+      this.onKeyUp = this.onKeyUp.bind(this);
       this.onPointerMove = this.onPointerMove.bind(this);
       this.onPointerDown = this.onPointerDown.bind(this);
       this.onPointerUp = this.onPointerUp.bind(this);
@@ -635,6 +759,7 @@
       this.closeBtn.addEventListener("click", () => this.destroy());
 
       window.addEventListener("keydown", this.onKeyDown, true);
+      window.addEventListener("keyup", this.onKeyUp, true);
       this.root.addEventListener("pointermove", this.onPointerMove, {
         passive: true,
       });
@@ -684,6 +809,9 @@
       this.drawH = this.viewH;
       this.imgScaleX = this.image.naturalWidth / this.drawW;
       this.imgScaleY = this.image.naturalHeight / this.drawH;
+      this.player.x = this.viewW * 0.5;
+      this.pointer.x = this.viewW * 0.5;
+      this.pointer.y = this.viewH * 0.35;
     }
 
     buildLumaMap() {
@@ -737,14 +865,16 @@
         [22, 18, 220, 70],
         [this.viewW - 240, 18, 220, 90],
         [22, this.viewH - 44, 420, 36],
+        [this.viewW - 200, this.viewH - 300, 180, 280],
       ];
       let sum = 0;
       for (const [x, y, w, h] of zones) {
         sum += this.sampleRegionLuminance(x, y, w, h);
       }
       const theme = sum / zones.length > 0.52 ? "light" : "dark";
-      this.hud.dataset.uiTheme = theme;
-      this.hint.dataset.uiTheme = theme;
+      for (const el of [this.hud, this.hint, this.weaponRack, this.aim, this.penguin]) {
+        el.dataset.uiTheme = theme;
+      }
     }
 
     buildChunks() {
@@ -797,6 +927,56 @@
       this.aim.style.transform = `translate3d(${this.pointer.x}px,${this.pointer.y}px,0)`;
     }
 
+    playerAnchorY() {
+      return this.viewH - PLAYER_BOTTOM - PLAYER_HEIGHT * 0.55;
+    }
+
+    /** @returns {{x:number,y:number}} */
+    muzzleWorld() {
+      const ax = this.player.x;
+      const ay = this.playerAnchorY();
+      const angle = this.player.aimAngle;
+      return {
+        x: ax + Math.cos(angle) * MUZZLE_LEN,
+        y: ay + Math.sin(angle) * MUZZLE_LEN,
+      };
+    }
+
+    syncPenguin() {
+      const facing = this.player.facing;
+      const ax = this.player.x;
+      const bottom = PLAYER_BOTTOM;
+      const dx = (this.pointer.x - ax) * facing;
+      const dy = this.pointer.y - this.playerAnchorY();
+      const localAngle = Math.atan2(dy, dx || 0.0001);
+      this.player.aimAngle = Math.atan2(
+        this.pointer.y - this.playerAnchorY(),
+        this.pointer.x - ax || 0.0001,
+      );
+
+      this.penguin.style.transform = `translate3d(${ax}px,0,0)`;
+      this.penguin.style.bottom = `${bottom}px`;
+      this.penguinInner.style.transform = `scaleX(${facing})`;
+      this.penguinWeapon.style.transform = `rotate(${localAngle}rad)`;
+      this.penguinWeapon.dataset.weapon = this.weaponId;
+      this.penguin.classList.toggle("is-moving", this.keys.left || this.keys.right);
+    }
+
+    updatePlayer(dt) {
+      if (this.ended) return;
+      let dir = 0;
+      if (this.keys.left) dir -= 1;
+      if (this.keys.right) dir += 1;
+      if (dir !== 0) {
+        this.player.x += dir * PLAYER_SPEED * dt;
+        this.player.x = Math.max(
+          PLAYER_HALF_W,
+          Math.min(this.viewW - PLAYER_HALF_W, this.player.x),
+        );
+      }
+      this.player.facing = this.pointer.x >= this.player.x ? 1 : -1;
+    }
+
     onKeyDown(event) {
       if (event.key === "Escape") {
         event.preventDefault();
@@ -805,6 +985,17 @@
         return;
       }
       if (this.ended) return;
+
+      const moveLeft = event.key === "a" || event.key === "A" || event.key === "ArrowLeft";
+      const moveRight = event.key === "d" || event.key === "D" || event.key === "ArrowRight";
+      if (moveLeft || moveRight) {
+        event.preventDefault();
+        event.stopPropagation();
+        if (moveLeft) this.keys.left = true;
+        if (moveRight) this.keys.right = true;
+        return;
+      }
+
       if (event.key === "1") {
         event.preventDefault();
         event.stopPropagation();
@@ -833,6 +1024,21 @@
         event.preventDefault();
         event.stopPropagation();
         this.setWeapon("grenade");
+        return;
+      }
+      if (event.key === "6") {
+        event.preventDefault();
+        event.stopPropagation();
+        this.setWeapon("dynamite");
+      }
+    }
+
+    onKeyUp(event) {
+      if (event.key === "a" || event.key === "A" || event.key === "ArrowLeft") {
+        this.keys.left = false;
+      }
+      if (event.key === "d" || event.key === "D" || event.key === "ArrowRight") {
+        this.keys.right = false;
       }
     }
 
@@ -841,7 +1047,7 @@
       if (this.weaponId === id) return;
       this.weaponId = id;
       this.root.dataset.weapon = id;
-      this.povArm.classList.toggle("is-visible", id === "grenade");
+      this.penguinWeapon.dataset.weapon = id;
       for (const slot of this.weaponSlots) {
         slot.classList.toggle(
           "is-active",
@@ -889,6 +1095,10 @@
         this.throwGrenade(this.pointer.x, this.pointer.y);
         return;
       }
+      if (this.weaponId === "dynamite") {
+        this.placeDynamite(this.pointer.x, this.pointer.y);
+        return;
+      }
       this.tryFire();
     }
 
@@ -916,6 +1126,15 @@
       );
     }
 
+    flashMuzzle() {
+      this.penguin.classList.remove("is-recoil");
+      void this.penguin.offsetWidth;
+      this.penguin.classList.add("is-recoil", "is-muzzle");
+      window.setTimeout(() => {
+        this.penguin.classList.remove("is-recoil", "is-muzzle");
+      }, 90);
+    }
+
     tryFire() {
       if (this.ended) return;
       const weapon = this.activeWeapon();
@@ -925,6 +1144,7 @@
       this.lastFireAt = now;
       this.shake = Math.min(1, this.shake + weapon.shake);
       this.flashAim();
+      this.flashMuzzle();
 
       if (weapon.id === "pump") {
         this.pumpSlot.classList.add("is-pumping");
@@ -954,9 +1174,10 @@
       if (now - this.lastFireAt < weapon.cooldownMs) return;
       this.lastFireAt = now;
 
+      const muzzle = this.muzzleWorld();
       this.grenades.push({
-        sx: this.viewW - 72,
-        sy: this.viewH - 52,
+        sx: muzzle.x,
+        sy: muzzle.y,
         tx,
         ty,
         t: 0,
@@ -965,19 +1186,45 @@
       });
 
       this.audio.grenadeThrow();
-      this.povArm.classList.remove("is-throwing");
-      void this.povArm.offsetWidth;
-      this.povArm.classList.add("is-throwing");
-      window.setTimeout(() => this.povArm.classList.remove("is-throwing"), 320);
+      this.penguin.classList.remove("is-throwing");
+      void this.penguin.offsetWidth;
+      this.penguin.classList.add("is-throwing");
+      window.setTimeout(() => this.penguin.classList.remove("is-throwing"), 320);
     }
 
     /**
      * @param {number} x
      * @param {number} y
      */
-    detonateGrenade(x, y) {
-      const weapon = WEAPONS.grenade;
-      this.audio.grenadeExplode();
+    placeDynamite(x, y) {
+      if (this.ended) return;
+      if (this.dynamites.length >= MAX_DYNAMITE) return;
+      const weapon = WEAPONS.dynamite;
+      const now = performance.now();
+      if (now - this.lastFireAt < weapon.cooldownMs) return;
+      this.lastFireAt = now;
+
+      this.dynamites.push({
+        x,
+        y,
+        t: 0,
+        duration: DYNAMITE_FUSE_S,
+      });
+      this.audio.dynamitePlace();
+    }
+
+    /**
+     * @param {number} x
+     * @param {number} y
+     * @param {Weapon} weapon
+     */
+    detonateAt(x, y, weapon) {
+      if (weapon.id === "dynamite") {
+        this.audio.dynamiteExplode();
+        this.spawnBlastFx(x, y);
+      } else {
+        this.audio.grenadeExplode();
+      }
       this.povFlash = 1;
       this.povPunch = 1;
       this.povFlashEl.classList.remove("is-active");
@@ -989,10 +1236,55 @@
         x,
         y,
         r: weapon.centerRadius * 1.35,
-        life: 0.45,
-        maxLife: 0.45,
+        life: weapon.id === "dynamite" ? 0.65 : 0.45,
+        maxLife: weapon.id === "dynamite" ? 0.65 : 0.45,
       });
       this.applyBlast(x, y, weapon);
+    }
+
+    /**
+     * @param {number} x
+     * @param {number} y
+     */
+    detonateGrenade(x, y) {
+      this.detonateAt(x, y, WEAPONS.grenade);
+    }
+
+    /**
+     * @param {number} x
+     * @param {number} y
+     */
+    spawnBlastFx(x, y) {
+      for (let i = 0; i < 55; i += 1) {
+        const angle = Math.random() * Math.PI * 2;
+        const speed = 40 + Math.random() * 180;
+        const life = 0.45 + Math.random() * 0.55;
+        this.blastParticles.push({
+          x: x + (Math.random() - 0.5) * 24,
+          y: y + (Math.random() - 0.5) * 18,
+          vx: Math.cos(angle) * speed * 0.55,
+          vy: -Math.abs(Math.sin(angle)) * speed - 80 - Math.random() * 140,
+          life,
+          maxLife: life,
+          size: 4 + Math.random() * 10,
+          kind: "fire",
+        });
+      }
+      for (let i = 0; i < 28; i += 1) {
+        const angle = Math.random() * Math.PI * 2;
+        const speed = 20 + Math.random() * 90;
+        const life = 0.7 + Math.random() * 0.55;
+        this.blastParticles.push({
+          x: x + (Math.random() - 0.5) * 36,
+          y: y + (Math.random() - 0.5) * 28,
+          vx: Math.cos(angle) * speed,
+          vy: Math.sin(angle) * speed * 0.45 - 20 - Math.random() * 40,
+          life,
+          maxLife: life,
+          size: 18 + Math.random() * 28,
+          kind: "mist",
+        });
+      }
     }
 
     /**
@@ -1334,6 +1626,7 @@
       this.endScreen.classList.add("is-visible");
       this.hint.textContent = "Esc or Close arena";
       this.aim.style.opacity = "0";
+      this.penguin.style.opacity = "0.55";
     }
 
     tick(ts) {
@@ -1349,11 +1642,12 @@
         this.endRound();
       }
 
-      if (!this.ended && this.pointer.down && this.weaponId !== "knife" && this.weaponId !== "grenade") {
+      if (!this.ended && this.pointer.down && this.weaponId !== "knife" && this.weaponId !== "grenade" && this.weaponId !== "dynamite") {
         this.tryFire();
       }
 
       this.simulate(dt);
+      this.syncPenguin();
       this.draw();
 
       if (ts - this.lastHudAt >= HUD_EVERY_MS) {
@@ -1365,6 +1659,7 @@
     }
 
     simulate(dt) {
+      this.updatePlayer(dt);
       this.shake *= Math.pow(0.04, dt);
       this.povFlash = Math.max(0, this.povFlash - dt * 3.2);
       this.povPunch = Math.max(0, this.povPunch - dt * 4.5);
@@ -1380,9 +1675,34 @@
         }
       }
 
+      for (let i = this.dynamites.length - 1; i >= 0; i -= 1) {
+        const stick = this.dynamites[i];
+        stick.t += dt;
+        if (stick.t >= stick.duration) {
+          this.dynamites.splice(i, 1);
+          this.detonateAt(stick.x, stick.y, WEAPONS.dynamite);
+        }
+      }
+
       for (let i = this.explosions.length - 1; i >= 0; i -= 1) {
         this.explosions[i].life -= dt;
         if (this.explosions[i].life <= 0) this.explosions.splice(i, 1);
+      }
+
+      for (let i = this.blastParticles.length - 1; i >= 0; i -= 1) {
+        const p = this.blastParticles[i];
+        p.life -= dt;
+        if (p.kind === "fire") {
+          p.vy -= 220 * dt;
+          p.vx *= Math.pow(0.92, dt * 60);
+        } else {
+          p.vy -= 40 * dt;
+          p.vx *= Math.pow(0.96, dt * 60);
+          p.size += 18 * dt;
+        }
+        p.x += p.vx * dt;
+        p.y += p.vy * dt;
+        if (p.life <= 0) this.blastParticles.splice(i, 1);
       }
 
       for (let i = this.flying.length - 1; i >= 0; i -= 1) {
@@ -1504,6 +1824,39 @@
         ctx.restore();
       }
 
+      for (let i = 0; i < this.dynamites.length; i += 1) {
+        const stick = this.dynamites[i];
+        const burn = Math.min(1, stick.t / stick.duration);
+        const fuseLeft = 1 - burn;
+        ctx.save();
+        ctx.translate(stick.x, stick.y);
+        ctx.fillStyle = "#8b1e1e";
+        ctx.fillRect(-7, -4, 14, 18);
+        ctx.fillStyle = "#6e1515";
+        ctx.fillRect(-11, -2, 8, 16);
+        ctx.fillRect(3, -2, 8, 16);
+        ctx.fillStyle = "#c4a24a";
+        ctx.fillRect(-4, -8, 8, 5);
+        ctx.strokeStyle = "#2a1a12";
+        ctx.lineWidth = 1.5;
+        ctx.beginPath();
+        ctx.moveTo(0, -8);
+        ctx.quadraticCurveTo(6, -14 - fuseLeft * 10, 2, -18 - fuseLeft * 16);
+        ctx.stroke();
+        if (fuseLeft > 0.02) {
+          const sparkPulse = 0.55 + Math.sin(stick.t * 28) * 0.45;
+          ctx.fillStyle = `rgba(255, 180, 60, ${sparkPulse})`;
+          ctx.beginPath();
+          ctx.arc(2, -18 - fuseLeft * 16, 2.2 + sparkPulse, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.fillStyle = `rgba(255, 80, 30, ${sparkPulse * 0.85})`;
+          ctx.beginPath();
+          ctx.arc(2, -18 - fuseLeft * 16, 1.2, 0, Math.PI * 2);
+          ctx.fill();
+        }
+        ctx.restore();
+      }
+
       for (let i = 0; i < this.explosions.length; i += 1) {
         const ring = this.explosions[i];
         const progress = 1 - ring.life / ring.maxLife;
@@ -1517,6 +1870,31 @@
         ctx.beginPath();
         ctx.arc(ring.x, ring.y, radius * 0.55, 0, Math.PI * 2);
         ctx.fill();
+      }
+
+      for (let i = 0; i < this.blastParticles.length; i += 1) {
+        const p = this.blastParticles[i];
+        const alpha = Math.max(0, p.life / p.maxLife);
+        if (p.kind === "mist") {
+          ctx.fillStyle = `rgba(120, 110, 95, ${alpha * 0.28})`;
+          ctx.beginPath();
+          ctx.arc(p.x, p.y, p.size, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.fillStyle = `rgba(70, 65, 58, ${alpha * 0.16})`;
+          ctx.beginPath();
+          ctx.arc(p.x + p.size * 0.2, p.y - p.size * 0.15, p.size * 0.7, 0, Math.PI * 2);
+          ctx.fill();
+        } else {
+          const flicker = 0.7 + Math.sin(p.life * 40 + p.x) * 0.3;
+          ctx.fillStyle = `rgba(255, ${90 + Math.floor(alpha * 100)}, 30, ${alpha * 0.9 * flicker})`;
+          ctx.beginPath();
+          ctx.arc(p.x, p.y, p.size * (0.55 + alpha * 0.55), 0, Math.PI * 2);
+          ctx.fill();
+          ctx.fillStyle = `rgba(255, 230, 140, ${alpha * 0.75 * flicker})`;
+          ctx.beginPath();
+          ctx.arc(p.x, p.y - p.size * 0.15, p.size * 0.35 * alpha, 0, Math.PI * 2);
+          ctx.fill();
+        }
       }
 
       ctx.restore();
@@ -1543,6 +1921,7 @@
     destroy() {
       cancelAnimationFrame(this.raf);
       window.removeEventListener("keydown", this.onKeyDown, true);
+      window.removeEventListener("keyup", this.onKeyUp, true);
       window.removeEventListener("pointerup", this.onPointerUp);
       this.root.remove();
       if (session === this) session = null;
