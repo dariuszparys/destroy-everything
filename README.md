@@ -1,33 +1,38 @@
 # Destroy Everything
 
-Personal Chrome arcade toy: freeze the current viewport, then blast it into flying chunks with a pump gun for ~45 seconds.
+Freeze any webpage into a destructible arcade arena! Blast it into jagged flying shards over a parallax cyber-chassis, or defend the page from swarms of page-eating bugs.
 
 ## Install (unpacked)
 
-1. Use **Chrome Canary** or **Brave** (Chromium).
-2. Optional but recommended for the platform experiment this toy targets: enable  
-   `chrome://flags/#canvas-draw-element` (or `brave://flags/#canvas-draw-element`) → **Enabled** → relaunch.
-3. Open `chrome://extensions` → enable **Developer mode**.
-4. **Load unpacked** → select this repo folder.
-5. Open any normal website (not `chrome://` pages) → click the extension icon.
+1. Open `chrome://extensions` in Chrome or Brave and enable **Developer mode**.
+2. Click **Load unpacked** and select this repository folder.
+3. Open any normal website (not `chrome://` or Chrome Web Store pages) and click the **Destroy Everything** toolbar icon.
 
-## Play
+## Game Modes
 
-- **A / D** or **← / →** — move the killer penguin left / right
-- **Mouse** — aim (penguin faces and points the weapon at the cursor)
-- **Click** — fire the active weapon (auto-pump between shots on the pump gun)
-- **Hold** — keep firing on cooldown (guns only)
-- **1** — pump shotgun (wide splatter, 9 pellets)
-- **2** — Magnum .45 (tight single hit, stronger knockback)
-- **3** — knife (drag to slice; cut pieces free so they fall)
-- **4** — Uzi (rapid fire, light spray)
-- **5** — grenade (throw from the penguin; big blast on impact)
-- **6** — dynamite (place up to 4 packages; 3s fuse; big fire blast)
-- **Esc** — close the arena (page underneath is untouched)
-- Timer hits zero → score screen → **Close arena**
+- **Chaos Mode (`1`)** — Shred the frozen webpage with 6 weapons in a 45-second arcade run (or toggle **Endless Mode**). Earn Style Ranks (`D` → `SSS`) and beat your local high score.
+- **Bug Defense (`2`)** — Waves of **Chomp Beetles**, **Dash Scarabs**, **Armored Stags**, and **Brood Queens** crawl across the screen and devour your webpage! Exterminate them before Page Integrity hits `0%`. Slaying a Brood Queen triggers a **Repair Pulse** that restores eaten webpage pixels.
+
+## Controls & Arsenal
+
+- **Mouse** — aim (the killer penguin automatically waddles along with your cursor, or override with keyboard!)
+- **W / A / S / D** or **Arrow Keys** — move left / right and jet-hover up / down
+- **Space** — arcade hop
+- **N** or **Enter** — immediately start the next Bug Defense wave during wave-clear countdown (or click **Next Wave Now**)
+- **Click / Hold** — fire or drag to slash
+- **1–6** or **Mouse Wheel** or **Click Dock** — switch weapons:
+  - **1 — Pump Shotgun:** wide jagged blasts, 9 pellets, brass/red hull ejection
+  - **2 — Magnum .45:** heavy armor-piercing slug (`3` dmg vs Armored Stags & Queens), massive spiderweb fractures
+  - **3 — Katana:** drag to carve loose whole tumbling webpage slabs in Chaos Mode, or surgically slice bugs with zero collateral page damage in Bug Defense
+  - **4 — Uzi:** rapid-fire stream with brass casing fountain
+  - **5 — Frag Grenade:** arc throw from the penguin with shockwave & scorched crater
+  - **6 — Dynamite:** plant up to 4 bundles with sizzling spark fuses and glowing craters
+- **M** — toggle spatial Web Audio sound effects
+- **R** — quick replay on round end
+- **Save Snapshot** — export your shredded/defended masterpiece as a PNG on the end screen
+- **Esc** — close the arena anytime (the real webpage underneath is untouched)
 
 ## Notes
 
-- v1 freezes the **visible viewport** via `captureVisibleTab`, then shreds that bitmap. The real DOM is not modified.
-- Restricted pages (`chrome://`, Web Store, etc.) cannot be captured.
-- Sounds are synthesized in-page (Web Audio); browsers may require a click before audio unlocks — firing does that.
+- Freezes the visible viewport via `captureVisibleTab`; the live DOM underneath is never altered.
+- Local high scores and mute/endless preferences are stored via `chrome.storage.local`.

@@ -1,8 +1,8 @@
 {
   "manifest_version": 3,
   "name": "Destroy Everything",
-  "version": "0.1.0",
-  "description": "Freeze the current page and blast it apart with a pump gun. Personal arcade toy.",
+  "version": "1.0.0",
+  "description": "Turn any webpage into a destructible arcade arena. Blast it apart with 6 weapons or defend the page from swarms of page-eating bugs.",
   "action": {
     "default_title": "Destroy Everything",
     "default_icon": {
@@ -21,7 +21,7 @@
   "background": {
     "service_worker": "background.js"
   },
-  "permissions": ["activeTab", "scripting"],
+  "permissions": ["activeTab", "scripting", "storage"],
   "web_accessible_resources": [
     {
       "resources": [
