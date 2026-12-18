@@ -24,4 +24,4 @@ If future updates change how data is handled, this policy will be updated in the
 
 ## Contact
 
-If you have any questions about this privacy policy, please open an issue at [https://github.com/dariuszparys/destroy-everything/issues](https://github.com/dariuszparys/destroy-everything/issues) or email `[YOUR-CONTACT-EMAIL]`.
+If you have any questions about this privacy policy, please open an issue at [https://github.com/dariuszparys/destroy-everything/issues](https://github.com/dariuszparys/destroy-everything/issues) or email `hello@dariuszparys.com`.

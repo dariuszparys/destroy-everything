@@ -37,7 +37,7 @@ PERMISSIONS
 • Local storage — Saves your personal high scores, mute setting, and Endless Mode preference on your device.
 
 SUPPORT
-Found a bug or have a feature idea? Open an issue at https://github.com/dariuszparys/destroy-everything/issues or contact [YOUR-CONTACT-EMAIL].
+Found a bug or have a feature idea? Open an issue at https://github.com/dariuszparys/destroy-everything/issues or contact hello@dariuszparys.com.
 
 Version 1.0.0 — Initial Chrome Web Store release featuring Chaos Mode, Bug Defense Mode, 6 weapons, organic shatter physics, spatial audio, combo ranks, and PNG snapshot export.
 
@@ -108,7 +108,7 @@ https://github.com/dariuszparys/destroy-everything/blob/main/PRIVACY.md
 Dariusz Parys
 
 **Contact Email** [REQUIRED]
-[YOUR-CONTACT-EMAIL — replace with a monitored email before submitting]
+hello@dariuszparys.com
 
 **Support URL / Email** [RECOMMENDED]
 https://github.com/dariuszparys/destroy-everything/issues
